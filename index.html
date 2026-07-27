@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SpaceRemover</title>
+<style>
+  :root { --bg:#000; --fg:#fff; --field:#111; --border:#333; --btn:#1c1c1e; --btn-press:#2c2c2e; --hint:#888; --accent:#e5484d; --gemini:#3b82f6; --groq:#f0842a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; background:var(--bg); color:var(--fg); }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", Roboto, sans-serif; }
+  .wrap { max-width:640px; margin:0 auto; padding:16px; }
+
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .title { font-size:18px; font-weight:700; }
+  .top-actions { display:flex; gap:6px; }
+
+  .row { display:flex; align-items:center; justify-content:space-between; margin-top:16px; }
+  .label { font-weight:700; }
+
+  textarea, .output {
+    width:100%; margin-top:4px; background:var(--field); color:var(--fg);
+    border:1px solid var(--border); border-radius:10px; padding:10px;
+    font-size:16px; line-height:1.5; font-family:inherit;
+  }
+  textarea { height:180px; resize:vertical; }
+  textarea::placeholder { color:var(--hint); }
+  .output { min-height:180px; white-space:pre-wrap; word-break:break-word; }
+  .output:empty::before { content:"결과가 여기에 표시돼요"; color:var(--hint); }
+
+  button {
+    background:var(--btn); color:var(--fg); border:1px solid var(--border);
+    border-radius:10px; padding:10px 14px; font-size:15px; font-family:inherit;
+    cursor:pointer; transition:background .12s ease;
+  }
+  button:hover { background:var(--btn-press); }
+  button:active { background:var(--btn-press); }
+  button:focus-visible { outline:2px solid #6aa9ff; outline-offset:2px; }
+  .btn-sm { padding:6px 12px; font-size:14px; }
+
+  .btn-grid { display:flex; gap:8px; margin-top:8px; }
+  .btn-grid button { flex:1; line-height:1.35; }
+  .btn-grid button small { display:block; font-size:12px; color:var(--hint); margin-top:2px; }
+  button:disabled { opacity:.5; }
+  .btn-red { border-color:#e5484d; color:#ff8a8a; background:#241012; }
+  .btn-red:hover, .btn-red:active { background:#3a1414; }
+  .btn-full { display:block; width:100%; margin-top:8px; }
+
+  .replace-row { display:flex; gap:8px; margin-top:8px; }
+  .repl {
+    flex:1; min-width:0; background:var(--field); color:var(--fg); border:1px solid var(--border);
+    border-radius:10px; padding:10px; font-size:14px; font-family:inherit;
+  }
+  .repl::placeholder { color:var(--hint); }
+  #btnReplace { flex:none; }
+
+  #btnGemini { border-color:var(--gemini); }
+  #btnGemini:hover, #btnGemini:active { background:#16233c; }
+  #btnGroq { border-color:var(--groq); }
+  #btnGroq:hover, #btnGroq:active { background:#3a2410; }
+
+  #btnMic.recording { background:var(--accent); border-color:var(--accent); }
+
+  /* 설정 패널 */
+  .settings { margin-top:16px; border:1px solid var(--border); border-radius:10px; padding:12px; display:none; }
+  .settings.open { display:block; }
+  .settings h3 { margin:0 0 8px; font-size:15px; }
+  .settings h3.sub { margin-top:16px; }
+  .settings .m { display:flex; align-items:center; gap:8px; margin:6px 0; }
+  .settings .m span { width:96px; flex:none; color:var(--hint); font-size:13px; }
+  .settings select {
+    flex:1; background:var(--field); color:var(--fg); border:1px solid var(--border);
+    border-radius:8px; padding:8px; font-size:14px; font-family:inherit; min-width:0;
+  }
+  .settings .k { display:flex; align-items:center; gap:8px; margin:6px 0; }
+  .settings .k span { width:96px; flex:none; color:var(--hint); font-size:13px; }
+  .settings input {
+    flex:1; background:var(--field); color:var(--fg); border:1px solid var(--border);
+    border-radius:8px; padding:8px; font-size:13px; font-family:inherit; min-width:0;
+  }
+  .settings .note { color:var(--hint); font-size:12px; margin-top:10px; line-height:1.5; }
+
+  /* 토스트 */
+  #toast {
+    position:fixed; left:50%; bottom:24px; transform:translateX(-50%) translateY(20px);
+    background:#2c2c2e; color:#fff; padding:10px 16px; border-radius:20px; font-size:14px;
+    opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; max-width:90%;
+  }
+  #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+</style>
+<script>
+/* ===== 안드로이드 브리지: WebView 에는 Web Speech API 가 없어서 네이티브 인식기로 대체 ===== */
+(function(){
+  var A = window.AndroidSpeech;
+  if(!A) return;
+  var inst = null;
+
+  function Rec(){
+    this.lang = "ko-KR";
+    this.continuous = true;
+    this.interimResults = false;
+    this.maxAlternatives = 1;
+    this.onresult = null; this.onerror = null; this.onend = null; this.onstart = null;
+  }
+  Rec.prototype.start = function(){
+    inst = this;
+    try { A.start(this.lang || "ko-KR"); } catch(e){}
+    if(this.onstart){ try { this.onstart({}); } catch(e){} }
+  };
+  Rec.prototype.stop  = function(){ try { A.stop(); } catch(e){} };
+  Rec.prototype.abort = function(){ try { A.stop(); } catch(e){} };
+  Rec.prototype.addEventListener = function(type, fn){ this["on" + type] = fn; };
+  Rec.prototype.removeEventListener = function(type){ this["on" + type] = null; };
+
+  window.SpeechRecognition = Rec;
+  window.webkitSpeechRecognition = Rec;
+
+  function emit(text, isFinal){
+    if(!inst || !inst.onresult) return;
+    var r = [{ transcript: text, confidence: 1 }];
+    r.isFinal = isFinal;
+    try { inst.onresult({ resultIndex: 0, results: [r] }); } catch(e){}
+  }
+
+  /* 네이티브에서 호출하는 콜백들 */
+  window.__srFinal   = function(t){ emit(t, true); };
+  window.__srPartial = function(t){ if(inst && inst.interimResults) emit(t, false); };
+  window.__srError   = function(kind){ if(inst && inst.onerror){ try { inst.onerror({ error: kind }); } catch(e){} } };
+  window.__srEnd     = function(){ if(inst && inst.onend){ try { inst.onend({}); } catch(e){} } };
+
+  /* 공유는 안드로이드 공유 시트로 */
+  if(window.AndroidApp){
+    navigator.share = function(data){
+      var t = (data && (data.text || data.url)) || "";
+      try { window.AndroidApp.share(t); } catch(e){}
+      return Promise.resolve();
+    };
+  }
+})();
+</script>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="title">SpaceRemover</div>
+    <div class="top-actions">
+      <button class="btn-sm" id="btnFontDown">A-</button>
+      <button class="btn-sm" id="btnFontUp">A+</button>
+      <button class="btn-sm" id="btnSettings">설정</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="label">입력</div>
+    <div class="top-actions">
+      <button class="btn-sm btn-red" id="btnClear">🗑 삭제</button>
+      <button class="btn-sm" id="btnMic">🎤 음성</button>
+    </div>
+  </div>
+  <textarea id="inputText" placeholder="여기에 입력하거나 음성으로 받아쓰세요"></textarea>
+
+  <div class="btn-grid">
+    <button id="btnGemini">음성언어 가다듬기<small>(제미나이)</small></button>
+    <button id="btnGroq">음성언어 가다듬기<small>(Groq)</small></button>
+  </div>
+
+  <button class="btn-full btn-red" id="btnRemoveSpace">띄어쓰기 제거</button>
+
+  <div class="label" style="margin-top:16px;">결과</div>
+  <div class="output" id="outputText"></div>
+
+  <div class="replace-row">
+    <input id="findText" class="repl" placeholder="바꿀 글자 (A)" />
+    <input id="replaceText" class="repl" placeholder="바뀔 글자 (B)" />
+    <button class="btn-red" id="btnReplace">변경</button>
+  </div>
+
+  <div class="btn-grid">
+    <button id="btnCopy">복사</button>
+    <button class="btn-red" id="btnShare">공유</button>
+  </div>
+
+  <!-- 설정: 모델 선택 + API 키 -->
+  <div class="settings" id="settingsPanel">
+    <h3>모델 선택</h3>
+    <div class="m">
+      <span>제미나이 모델</span>
+      <select id="modelGemini"></select>
+    </div>
+    <div class="m">
+      <span>Groq 모델</span>
+      <select id="modelGroq"></select>
+    </div>
+
+    <h3 class="sub">API 키</h3>
+    <div id="keyList"></div>
+    <div class="btn-grid">
+      <button id="btnSaveKeys">저장</button>
+      <button id="btnResetKeys">기본값 복원</button>
+    </div>
+    <div class="note">
+      "제미나이 출력"은 위에서 고른 제미나이 모델·키로, "Groq 출력"은 Groq 모델·키로 결과를 만들어요. 오류나 한도 초과가 나면 같은 종류의 다음 키로 자동으로 넘어가요.<br>
+      ⚠️ 이 파일에는 API 키가 들어있어요. 혼자만 쓰시고 다른 사람에게 파일을 보내지 마세요.
+    </div>
+  </div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+/* ===================== 저장소 (localStorage, 막히면 메모리) ===================== */
+const mem = {};
+const store = {
+  get(k){ try { const v = localStorage.getItem(k); return v === null ? (k in mem ? mem[k] : null) : v; } catch(e){ return (k in mem) ? mem[k] : null; } },
+  set(k,v){ try { localStorage.setItem(k, v); } catch(e){ mem[k] = v; } }
+};
+
+/* ===================== 모델 목록 (2026-07 기준 유효) ===================== */
+const GEMINI_MODELS = [
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.5-pro"
+];
+const GROQ_MODELS = [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
+  "llama-3.1-8b-instant",
+  "qwen/qwen3.6-27b"
+];
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
+
+function getModel(kind){
+  const v = store.get("model_" + kind);
+  if(v) return v;
+  return kind === "gemini" ? DEFAULT_GEMINI_MODEL : DEFAULT_GROQ_MODEL;
+}
+function setModel(kind, v){ store.set("model_" + kind, v); }
+
+/* ===================== API 키 (앱 기본값 그대로) ===================== */
+const GEMINI_COUNT = 10, GROQ_COUNT = 5;
+// 키는 코드에 넣지 않습니다. 설정 화면에서 직접 입력해 주세요.
+const DEFAULT_GEMINI = ["", "", "", "", "", "", "", "", "", ""];
+const DEFAULT_GROQ = ["", "", "", "", ""];
+
+function getKeys(kind){
+  const n = kind === "gemini" ? GEMINI_COUNT : GROQ_COUNT;
+  const def = kind === "gemini" ? DEFAULT_GEMINI : DEFAULT_GROQ;
+  const out = [];
+  for(let i=0;i<n;i++){
+    const v = store.get(kind+"_"+i);
+    out.push(v === null ? (def[i] || "") : v);
+  }
+  return out;
+}
+function setKey(kind,i,v){ store.set(kind+"_"+i, (v||"").trim()); }
+function getCursor(kind){ const v = parseInt(store.get(kind+"_cursor")||"0",10); return isNaN(v)?0:v; }
+function setCursor(kind,v){ store.set(kind+"_cursor", String(v)); }
+
+/* ===================== AI 요청 ===================== */
+async function callGemini(key, prompt, model){
+  const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + encodeURIComponent(key);
+  const res = await fetch(url, {
+    method:"POST",
+    headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ contents:[{ parts:[{ text: prompt }] }] })
+  });
+  if(!res.ok) throw new Error("HTTP " + res.status);
+  const j = await res.json();
+  return j.candidates[0].content.parts[0].text;
+}
+async function callGroq(key, prompt, model){
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method:"POST",
+    headers:{ "Content-Type":"application/json", "Authorization":"Bearer " + key },
+    body: JSON.stringify({ model: model, messages:[{ role:"user", content: prompt }] })
+  });
+  if(!res.ok) throw new Error("HTTP " + res.status);
+  const j = await res.json();
+  return j.choices[0].message.content;
+}
+
+// 선택한 한 종류(제미나이 또는 Groq)의 키만 순차 순환하며 요청
+async function sendToProvider(kind, prompt){
+  const count = kind === "gemini" ? GEMINI_COUNT : GROQ_COUNT;
+  const keys = getKeys(kind);
+  const model = getModel(kind);
+  const start = getCursor(kind);
+  const nice = kind === "gemini" ? "Gemini" : "Groq";
+  const log = [];
+  for(let n=0;n<count;n++){
+    const idx = (start + n) % count;
+    const key = keys[idx];
+    if(!key) continue;
+    try {
+      const text = kind === "gemini"
+        ? await callGemini(key, prompt, model)
+        : await callGroq(key, prompt, model);
+      setCursor(kind, (idx+1)%count);
+      return { text, usedKey: nice + " #" + (idx+1) + " (" + model + ")" };
+    } catch(e){
+      log.push(nice + " #" + (idx+1) + " 실패: " + e.message);
+    }
+  }
+  throw new Error(log.length ? log.join("\n") : (nice + " 사용 가능한 키가 없습니다."));
+}
+
+/* ===================== 요소 ===================== */
+const inputText  = document.getElementById("inputText");
+const outputText = document.getElementById("outputText");
+const btnMic     = document.getElementById("btnMic");
+const btnClear   = document.getElementById("btnClear");
+const btnGemini  = document.getElementById("btnGemini");
+const btnGroq    = document.getElementById("btnGroq");
+
+/* ===================== 글자 크기 ===================== */
+let fontSize = parseFloat(store.get("font") || "16") || 16;
+function applyFontSize(){
+  inputText.style.fontSize = fontSize + "px";
+  outputText.style.fontSize = fontSize + "px";
+}
+function changeFont(delta){
+  fontSize = Math.min(40, Math.max(10, fontSize + delta));
+  store.set("font", String(fontSize));
+  applyFontSize();
+}
+document.getElementById("btnFontUp").onclick   = () => changeFont(2);
+document.getElementById("btnFontDown").onclick = () => changeFont(-2);
+applyFontSize();
+
+/* ===================== 토스트 ===================== */
+let toastTimer = null;
+function toast(msg){
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+/* ===================== 음성 입력 (정지 누를 때까지 계속) ===================== */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+let listening = false;
+
+function appendRecognized(text){
+  if(!text || !text.trim()) return;
+  const cur = inputText.value;
+  const sep = (cur.length && !cur.endsWith("\n") && !cur.endsWith(" ")) ? " " : "";
+  inputText.value = cur + sep + text.trim();
+  inputText.scrollTop = inputText.scrollHeight;
+}
+
+function ensureRecognizer(){
+  if(recognition) return;
+  recognition = new SR();
+  recognition.lang = "ko-KR";
+  recognition.continuous = true;
+  recognition.interimResults = false;
+
+  recognition.onresult = (e) => {
+    for(let i = e.resultIndex; i < e.results.length; i++){
+      if(e.results[i].isFinal) appendRecognized(e.results[i][0].transcript);
+    }
+  };
+  recognition.onerror = (e) => {
+    if(e.error === "not-allowed" || e.error === "service-not-allowed"){
+      toast("마이크 권한이 필요해요.");
+      stopListening();
+    }
+    // no-speech / aborted 등은 onend에서 자동 재시작 처리
+  };
+  recognition.onend = () => {
+    // 사용자가 정지를 누르지 않았으면 계속 이어서 받아쓰기
+    if(listening){
+      try { recognition.start(); } catch(_){ setTimeout(() => { if(listening){ try{recognition.start();}catch(__){} } }, 300); }
+    }
+  };
+}
+
+function startListening(){
+  if(!SR){ toast("이 브라우저는 음성인식을 지원하지 않아요. 크롬/엣지를 써주세요."); return; }
+  ensureRecognizer();
+  listening = true;
+  btnMic.textContent = "■ 정지";
+  btnMic.classList.add("recording");
+  try { recognition.start(); } catch(_){}
+  toast("받아쓰기 시작 — 정지 버튼을 누를 때까지 계속돼요.");
+}
+function stopListening(){
+  listening = false;
+  btnMic.textContent = "🎤 음성";
+  btnMic.classList.remove("recording");
+  try { recognition && recognition.stop(); } catch(_){}
+}
+btnMic.onclick = () => { listening ? stopListening() : startListening(); };
+
+/* 입력 한 번에 지우기 */
+btnClear.onclick = () => {
+  if(!inputText.value){ toast("지울 내용이 없어요."); return; }
+  inputText.value = "";
+  inputText.focus();
+  toast("입력을 지웠어요.");
+};
+
+/* ===================== 텍스트 처리 ===================== */
+// 띄어쓰기 제거: 한글-한글 공백은 제거, 영어가 한쪽이라도 닿은 공백은 유지, 줄바꿈 유지
+function isEng(c){ return /[A-Za-z]/.test(c); }
+function removeSpacesKeepEnglish(text){
+  return text.replace(/[^\S\r\n]+/g, (m, offset, s) => {
+    const before = s.charAt(offset - 1);
+    const after  = s.charAt(offset + m.length);
+    // 앞이나 뒤 중 하나라도 영어면 공백 한 칸 유지, 아니면 제거
+    return (isEng(before) || isEng(after)) ? " " : "";
+  });
+}
+document.getElementById("btnRemoveSpace").onclick = () => {
+  outputText.textContent = removeSpacesKeepEnglish(inputText.value);
+};
+
+// 결과에서 A글자를 B글자로 전부 바꾸기
+document.getElementById("btnReplace").onclick = () => {
+  const a = document.getElementById("findText").value;
+  const b = document.getElementById("replaceText").value;
+  const cur = outputText.textContent;
+  if(!cur){ toast("결과가 비어 있어요. 먼저 띄어쓰기 제거를 해주세요."); return; }
+  if(!a){ toast("바꿀 글자(A)를 입력하세요."); return; }
+  outputText.textContent = cur.split(a).join(b);
+  toast("바꿨어요: \"" + a + "\" → \"" + b + "\"");
+};
+
+// 음성인식 가다듬기 프롬프트
+function buildPrompt(text){
+  return "다음은 음성인식으로 입력된 한국어 문장이라 잘못 인식된 단어나 어색한 띄어쓰기가 있을 수 있어. " +
+         "의미를 최대한 살려 자연스럽게 교정하고, 교정된 문장만 출력해줘. 설명이나 다른 말은 하지 마.\n\n" + text;
+}
+
+async function runProvider(kind){
+  const text = inputText.value.trim();
+  if(!text){ toast("가다듬을 내용이 없어요."); return; }
+  const name = (kind === "gemini") ? "제미나이" : "Groq";
+  const btn  = (kind === "gemini") ? btnGemini : btnGroq;
+  btn.disabled = true;
+  toast(name + "가 가다듬는 중...");
+  try {
+    const r = await sendToProvider(kind, buildPrompt(text));
+    // 가다듬은 결과를 다시 위 입력창에 넣는다
+    inputText.value = (r.text || "").trim();
+    inputText.scrollTop = inputText.scrollHeight;
+    toast("완료 · 사용: " + r.usedKey);
+  } catch(e){
+    outputText.textContent = "오류:\n" + e.message;
+    toast("오류가 났어요.");
+  } finally {
+    btn.disabled = false;
+  }
+}
+document.getElementById("btnGemini").onclick = () => runProvider("gemini");
+document.getElementById("btnGroq").onclick   = () => runProvider("groq");
+
+/* ===================== 복사 / 공유 ===================== */
+async function copyText(text){
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch(e){
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy"); document.body.removeChild(ta); return ok;
+    } catch(_){ return false; }
+  }
+}
+document.getElementById("btnCopy").onclick = async () => {
+  const text = outputText.textContent;
+  if(!text){ toast("복사할 내용이 없어요."); return; }
+  toast((await copyText(text)) ? "복사됐어요." : "복사에 실패했어요.");
+};
+document.getElementById("btnShare").onclick = async () => {
+  const text = outputText.textContent;
+  if(!text){ toast("공유할 내용이 없어요."); return; }
+  if(navigator.share){
+    try { await navigator.share({ text }); } catch(_){}
+  } else {
+    const ok = await copyText(text);
+    toast(ok ? "공유가 안 되는 브라우저라 복사했어요." : "공유할 수 없어요.");
+  }
+};
+
+/* ===================== 설정 (모델 + API 키) ===================== */
+const settingsPanel = document.getElementById("settingsPanel");
+
+function buildModelSelect(kind, options){
+  const sel = document.getElementById(kind === "gemini" ? "modelGemini" : "modelGroq");
+  sel.innerHTML = "";
+  const current = getModel(kind);
+  let hasCurrent = false;
+  options.forEach(m => {
+    const o = document.createElement("option");
+    o.value = m; o.textContent = m;
+    if(m === current){ o.selected = true; hasCurrent = true; }
+    sel.appendChild(o);
+  });
+  // 저장된 값이 목록에 없으면(직접 입력했던 경우) 추가해서 표시
+  if(!hasCurrent && current){
+    const o = document.createElement("option");
+    o.value = current; o.textContent = current; o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.onchange = () => { setModel(kind, sel.value); toast((kind === "gemini" ? "제미나이" : "Groq") + " 모델: " + sel.value); };
+}
+
+function buildKeyList(){
+  const list = document.getElementById("keyList");
+  list.innerHTML = "";
+  const g = getKeys("gemini"), q = getKeys("groq");
+  for(let i=0;i<GEMINI_COUNT;i++) list.appendChild(keyRow("Gemini "+(i+1), "gemini_"+i, g[i]));
+  for(let i=0;i<GROQ_COUNT;i++)   list.appendChild(keyRow("Groq "+(i+1),   "groq_"+i,   q[i]));
+}
+function keyRow(label, id, val){
+  const wrap = document.createElement("div"); wrap.className = "k";
+  const span = document.createElement("span"); span.textContent = label;
+  const inp = document.createElement("input"); inp.id = "key_"+id; inp.value = val || ""; inp.placeholder = "(비어 있음)";
+  wrap.appendChild(span); wrap.appendChild(inp);
+  return wrap;
+}
+
+document.getElementById("btnSettings").onclick = () => {
+  settingsPanel.classList.toggle("open");
+  if(settingsPanel.classList.contains("open")){
+    buildModelSelect("gemini", GEMINI_MODELS);
+    buildModelSelect("groq", GROQ_MODELS);
+    buildKeyList();
+  }
+};
+document.getElementById("btnSaveKeys").onclick = () => {
+  for(let i=0;i<GEMINI_COUNT;i++) setKey("gemini", i, document.getElementById("key_gemini_"+i).value);
+  for(let i=0;i<GROQ_COUNT;i++)   setKey("groq",   i, document.getElementById("key_groq_"+i).value);
+  toast("키를 저장했어요.");
+};
+document.getElementById("btnResetKeys").onclick = () => {
+  for(let i=0;i<GEMINI_COUNT;i++) setKey("gemini", i, DEFAULT_GEMINI[i] || "");
+  for(let i=0;i<GROQ_COUNT;i++)   setKey("groq",   i, DEFAULT_GROQ[i] || "");
+  setCursor("gemini", 0); setCursor("groq", 0);
+  buildKeyList();
+  toast("기본값으로 복원했어요.");
+};
+</script>
+</body>
+</html>
