@@ -160,6 +160,12 @@
   </div>
   <textarea id="inputText" placeholder="여기에 입력하거나 음성으로 받아쓰세요"></textarea>
 
+  <div class="replace-row">
+    <input id="findInput" class="repl" placeholder="바꿀 글자 (A)" />
+    <input id="replaceInput" class="repl" placeholder="바뀔 글자 (B)" />
+    <button class="btn-red" id="btnReplaceInput">변경</button>
+  </div>
+
   <div class="btn-grid">
     <button id="btnGemini">음성언어 가다듬기<small>(제미나이)</small></button>
     <button id="btnGroq">음성언어 가다듬기<small>(Groq)</small></button>
@@ -201,7 +207,7 @@
     </div>
     <div class="note">
       "제미나이 출력"은 위에서 고른 제미나이 모델·키로, "Groq 출력"은 Groq 모델·키로 결과를 만들어요. 오류나 한도 초과가 나면 같은 종류의 다음 키로 자동으로 넘어가요.<br>
-      ⚠️ 이 파일에는 API 키가 들어있어요. 혼자만 쓰시고 다른 사람에게 파일을 보내지 마세요.
+      🔑 키는 코드에 넣지 않았어요. 여기에 직접 입력하면 이 기기에만 저장돼요. (제미나이는 Google AI Studio, Groq는 GroqCloud에서 발급받을 수 있어요.)
     </div>
   </div>
 
@@ -244,9 +250,9 @@ function getModel(kind){
 }
 function setModel(kind, v){ store.set("model_" + kind, v); }
 
-/* ===================== API 키 (앱 기본값 그대로) ===================== */
+/* ===================== API 키 (설정에서 직접 입력) ===================== */
+// 보안을 위해 키를 코드에 넣지 않았습니다. 앱의 '설정' 화면에서 키를 입력하세요.
 const GEMINI_COUNT = 10, GROQ_COUNT = 5;
-// 키는 코드에 넣지 않습니다. 설정 화면에서 직접 입력해 주세요.
 const DEFAULT_GEMINI = ["", "", "", "", "", "", "", "", "", ""];
 const DEFAULT_GROQ = ["", "", "", "", ""];
 
@@ -434,6 +440,17 @@ document.getElementById("btnReplace").onclick = () => {
   if(!a){ toast("바꿀 글자(A)를 입력하세요."); return; }
   outputText.textContent = cur.split(a).join(b);
   toast("바꿨어요: \"" + a + "\" → \"" + b + "\"");
+};
+
+// 입력창에서 A글자를 B글자로 전부 바꾸기
+document.getElementById("btnReplaceInput").onclick = () => {
+  const a = document.getElementById("findInput").value;
+  const b = document.getElementById("replaceInput").value;
+  const cur = inputText.value;
+  if(!cur){ toast("입력이 비어 있어요."); return; }
+  if(!a){ toast("바꿀 글자(A)를 입력하세요."); return; }
+  inputText.value = cur.split(a).join(b);
+  toast("입력에서 바꿨어요: \"" + a + "\" → \"" + b + "\"");
 };
 
 // 음성인식 가다듬기 프롬프트
