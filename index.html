@@ -16,7 +16,7 @@
   .top-actions { display:flex; gap:6px; }
 
   .row { display:flex; align-items:center; justify-content:space-between; margin-top:16px; }
-  .label { font-weight:700; }
+  .label { font-weight:700; font-size:16px; }
 
   textarea, .output {
     width:100%; margin-top:4px; background:var(--field); color:var(--fg);
@@ -26,7 +26,7 @@
   textarea { height:180px; resize:vertical; }
   textarea::placeholder { color:var(--hint); }
   .output { min-height:180px; white-space:pre-wrap; word-break:break-word; }
-  .output:empty::before { content:"결과가 여기에 표시돼요"; color:var(--hint); }
+  .output:empty::before { content:"띄어쓰기 제거한 결과가 여기에 표시돼요"; color:var(--hint); }
 
   button {
     background:var(--btn); color:var(--fg); border:1px solid var(--border);
@@ -143,7 +143,7 @@
 <div class="wrap">
 
   <div class="topbar">
-    <div class="title">SpaceRemover</div>
+    <div class="title">띄어쓰기 제거/글자 변경</div>
     <div class="top-actions">
       <button class="btn-sm" id="btnFontDown">A-</button>
       <button class="btn-sm" id="btnFontUp">A+</button>
@@ -151,13 +151,19 @@
     </div>
   </div>
 
-  <div class="row">
+  <div class="row" style="justify-content:space-between; gap:10px;">
     <div class="label">입력</div>
     <div class="top-actions">
-      <button class="btn-sm btn-red" id="btnClear">🗑 삭제</button>
-      <button class="btn-sm" id="btnMic">🎤 음성</button>
+      <button class="btn-red" id="btnClear" style="padding:10px 18px; font-size:16px;">🗑 삭제</button>
+      <button id="btnMic" style="padding:10px 18px; font-size:16px;">🎤 음성</button>
     </div>
   </div>
+
+  <div class="btn-grid" style="margin-top:8px;">
+    <button id="btnGemini">음성언어 가다듬기<br><small>(제미나이)</small></button>
+    <button id="btnGroq">음성언어 가다듬기<br><small>(Groq)</small></button>
+  </div>
+
   <textarea id="inputText" placeholder="여기에 입력하거나 음성으로 받아쓰세요"></textarea>
 
   <div class="replace-row">
@@ -167,8 +173,8 @@
   </div>
 
   <div class="btn-grid">
-    <button id="btnGemini">음성언어 가다듬기<small>(제미나이)</small></button>
-    <button id="btnGroq">음성언어 가다듬기<small>(Groq)</small></button>
+    <button id="btnCopyInput">복사</button>
+    <button class="btn-red" id="btnShareInput">공유</button>
   </div>
 
   <button class="btn-full btn-red" id="btnRemoveSpace">띄어쓰기 제거</button>
@@ -493,6 +499,21 @@ async function copyText(text){
     } catch(_){ return false; }
   }
 }
+document.getElementById("btnCopyInput").onclick = async () => {
+  const text = inputText.value;
+  if(!text){ toast("복사할 내용이 없어요."); return; }
+  toast((await copyText(text)) ? "복사됐어요." : "복사에 실패했어요.");
+};
+document.getElementById("btnShareInput").onclick = async () => {
+  const text = inputText.value;
+  if(!text){ toast("공유할 내용이 없어요."); return; }
+  if(navigator.share){
+    try { await navigator.share({ text }); } catch(_){}
+  } else {
+    const ok = await copyText(text);
+    toast(ok ? "공유가 안 되는 브라우저라 복사했어요." : "공유할 수 없어요.");
+  }
+};
 document.getElementById("btnCopy").onclick = async () => {
   const text = outputText.textContent;
   if(!text){ toast("복사할 내용이 없어요."); return; }
