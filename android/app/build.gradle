@@ -1,0 +1,68 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.voisei.spaceremover'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.voisei.spaceremover'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    // 새로 빌드해도 기존 앱 위에 바로 업데이트(덮어쓰기 설치)되도록
+    // 저장소에 들어 있는 고정 서명 키를 쓴다. 공개된 키라 보안용은 아니다.
+    signingConfigs {
+        shared {
+            storeFile rootProject.file('signing/spaceremover.jks')
+            storePassword 'spaceremover'
+            keyAlias 'spaceremover'
+            keyPassword 'spaceremover'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.shared
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.shared
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// 저장소 루트의 index.html 을 그대로 앱 assets 에 넣는다 (복사본을 따로 관리하지 않기 위해).
+abstract class CopyWebAssets extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getHtml()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDir()
+
+    @TaskAction
+    void run() {
+        File out = outputDir.get().asFile
+        out.mkdirs()
+        new File(out, 'index.html').bytes = html.get().asFile.bytes
+    }
+}
+
+def copyWebAssets = tasks.register('copyWebAssets', CopyWebAssets) {
+    html = rootProject.file('../index.html')
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyWebAssets, { it.outputDir })
+    }
+}

@@ -390,7 +390,7 @@ function ensureRecognizer(){
   };
   recognition.onerror = (e) => {
     if(e.error === "not-allowed" || e.error === "service-not-allowed"){
-      toast("마이크 권한이 필요해요.");
+      toast(e.error === "not-allowed" ? "마이크 권한이 필요해요." : "음성 인식을 사용할 수 없어요.");
       stopListening();
     }
     // no-speech / aborted 등은 onend에서 자동 재시작 처리
@@ -496,6 +496,10 @@ document.getElementById("btnGroq").onclick   = () => runProvider("groq");
 
 /* ===================== 복사 / 공유 ===================== */
 async function copyText(text){
+  // 안드로이드 앱에서는 네이티브 클립보드로 복사 (WebView 에서 가장 확실함)
+  if(window.AndroidApp && window.AndroidApp.copy){
+    try { if(window.AndroidApp.copy(text)) return true; } catch(e){}
+  }
   try { await navigator.clipboard.writeText(text); return true; }
   catch(e){
     try {
