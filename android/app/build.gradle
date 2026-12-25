@@ -10,8 +10,8 @@ android {
         applicationId 'com.voisei.spaceremover'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
     }
 
     // 새로 빌드해도 기존 앱 위에 바로 업데이트(덮어쓰기 설치)되도록
